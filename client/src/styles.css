@@ -35,7 +35,7 @@ html, body {
 
 /* ===== Khung "cửa sổ terminal" ===== */
 .shell {
-  max-width: 880px;
+  max-width: 920px;
   margin: 32px auto 48px;
   background: var(--bg0);
   border: 1px solid var(--bg2);
@@ -47,7 +47,8 @@ html, body {
 .titlebar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px;
   padding: 10px 14px;
   background: var(--bg1);
   border-bottom: 1px solid var(--bg2);
@@ -65,9 +66,27 @@ html, body {
   font-size: 12px;
   color: var(--dim);
 }
+.titlebar-actions {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.toolbar-btn {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+  background: transparent;
+  border: 1px solid var(--bg2);
+  border-radius: 5px;
+  padding: 3px 9px;
+  cursor: pointer;
+  transition: color 0.12s, border-color 0.12s;
+}
+.toolbar-btn:hover { color: var(--fg); border-color: var(--bg3); }
 
 /* ===== Hero: prompt tìm kiếm ===== */
-.hero { padding: 36px 28px 20px; }
+.hero { padding: 34px 28px 20px; }
 
 .hero-title {
   margin: 0 0 6px;
@@ -91,7 +110,16 @@ html, body {
 .hero-sub {
   margin: 0 0 22px;
   color: var(--dim);
-  font-size: 14.5px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.hero-sub code {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--amber);
+  background: var(--bg1);
+  padding: 1px 5px;
+  border-radius: 4px;
 }
 kbd {
   font-family: var(--mono);
@@ -100,8 +128,9 @@ kbd {
   border-bottom-width: 2px;
   border-radius: 4px;
   padding: 1px 6px;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--fg);
+  margin: 0 1px;
 }
 
 .search-prompt {
@@ -152,14 +181,28 @@ kbd {
   transition: color 0.12s, border-color 0.12s, background 0.12s;
 }
 .tab:hover { color: var(--fg); border-color: var(--bg3); }
-.tab:focus-visible, .copy-btn:focus-visible, .search-prompt input:focus-visible {
+.tab:focus-visible,
+.copy-btn:focus-visible,
+.toolbar-btn:focus-visible,
+.icon-btn:focus-visible,
+.pin-btn:focus-visible,
+.cmd-var:focus-visible,
+.search-prompt input:focus-visible {
   outline: 2px solid var(--amber);
   outline-offset: 2px;
+}
+.tab.pinned-tab {
+  color: var(--amber);
+  border-color: #fabd2f55;
+}
+.tab.add-cat-tab {
+  border-style: dashed;
 }
 .tab.active {
   color: var(--bg0);
   background: var(--amber);
   border-color: var(--amber);
+  border-style: solid;
   font-weight: 500;
 }
 .tab-icon { margin-right: 2px; }
@@ -172,6 +215,27 @@ kbd {
 /* ===== Danh sách lệnh ===== */
 .content { padding: 4px 28px 28px; }
 
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px dashed var(--bg2);
+  padding-bottom: 10px;
+  margin: 4px 0 6px;
+}
+.section-head .section-label {
+  flex: 1;
+  border-bottom: none;
+  padding-bottom: 0;
+  margin: 0;
+}
+.section-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .section-label {
   font-family: var(--mono);
   font-size: 13px;
@@ -182,10 +246,17 @@ kbd {
 }
 
 .cmd-row {
-  padding: 14px 0 12px;
+  padding: 14px 8px 12px;
+  margin: 0 -8px;
   border-bottom: 1px solid var(--bg1);
+  border-radius: 6px;
+  transition: background 0.1s ease;
 }
 .cmd-row:last-child { border-bottom: none; }
+.cmd-row.selected {
+  background: #282828aa;
+  box-shadow: inset 3px 0 0 var(--amber);
+}
 
 .cmd-line {
   display: flex;
@@ -203,11 +274,100 @@ kbd {
   flex: 1;
   font-family: var(--mono);
   font-size: 13.5px;
-  line-height: 1.5;
+  line-height: 1.55;
   color: var(--fg);
   word-break: break-word;
   white-space: pre-wrap;
 }
+
+/* Highlight từ khoá tìm kiếm */
+mark.hl {
+  background: #fabd2f38;
+  color: var(--amber);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+/* Biến động <placeholder> trong câu lệnh */
+.cmd-var {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--amber);
+  background: #fabd2f18;
+  border: 1px dashed #fabd2f66;
+  border-radius: 4px;
+  padding: 0 5px;
+  margin: 0 1px;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+.cmd-var:hover {
+  background: #fabd2f2e;
+  border-color: var(--amber);
+}
+.cmd-var.filled {
+  color: var(--aqua);
+  background: #8ec07c1f;
+  border-style: solid;
+  border-color: #8ec07c88;
+}
+
+/* Khung điền nhanh biến động */
+.var-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 4px 24px;
+  padding: 8px 10px;
+  background: var(--bg1);
+  border: 1px solid var(--bg2);
+  border-radius: 6px;
+}
+.var-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.var-label {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--amber);
+}
+.var-input {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--fg);
+  background: var(--bg0);
+  border: 1px solid var(--bg2);
+  border-radius: 4px;
+  padding: 4px 8px;
+  width: 150px;
+  outline: none;
+}
+.var-input:focus { border-color: var(--amber); }
+.var-input::placeholder { color: var(--bg3); }
+
+/* Nút thao tác trên mỗi dòng lệnh */
+.row-actions {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+
+.pin-btn {
+  font-size: 14px;
+  line-height: 1;
+  color: var(--bg3);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 3px 6px;
+  cursor: pointer;
+  transition: color 0.12s, transform 0.12s;
+}
+.pin-btn:hover { color: var(--amber); }
+.pin-btn.pinned { color: var(--amber); }
 
 .copy-btn {
   font-family: var(--mono);
@@ -223,6 +383,21 @@ kbd {
 }
 .copy-btn:hover { color: var(--fg); border-color: var(--bg3); }
 .copy-btn.copied { color: var(--aqua); border-color: var(--aqua); }
+
+.icon-btn {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--dim);
+  background: var(--bg1);
+  border: 1px solid var(--bg2);
+  border-radius: 5px;
+  padding: 3px 9px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.icon-btn:hover { color: var(--fg); border-color: var(--bg3); }
+.icon-btn.var-toggle.active { color: var(--amber); border-color: #fabd2f88; }
+.icon-btn.danger:hover { color: #fb4934; border-color: #fb493488; }
 
 .cmd-desc {
   margin: 6px 0 0 24px;
@@ -251,55 +426,20 @@ kbd {
   background: #fb493410;
 }
 
-/* ===== Statusbar kiểu tmux ===== */
-.statusbar {
-  display: flex;
-  font-family: var(--mono);
-  font-size: 11.5px;
-  background: var(--bg1);
-  border-top: 1px solid var(--bg2);
-  color: var(--dim);
-}
-.status-chunk { padding: 6px 14px; border-right: 1px solid var(--bg2); }
-.status-chunk.grow { flex: 1; border-right: none; text-align: right; }
-.status-chunk.mode {
-  background: var(--aqua);
-  color: var(--bg0);
-  font-weight: 700;
-}
-
-/* ===== Mobile ===== */
-@media (max-width: 640px) {
-  .shell { margin: 0; border-radius: 0; border-left: none; border-right: none; }
-  .hero { padding: 26px 16px 16px; }
-  .tabs, .content { padding-left: 16px; padding-right: 16px; }
-  .cmd-line { flex-wrap: wrap; }
-  .copy-btn { order: 3; margin-left: 24px; }
-  .cmd-desc { margin-left: 24px; }
-  .status-chunk.grow { display: none; }
-}
-
-/* ===== Thêm/Sửa/Xoá ===== */
-.reset-btn {
-  margin-left: auto;
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--dim);
-  background: transparent;
+/* ===== Panel & Form Thêm/Sửa ===== */
+.panel-box {
+  background: #28282866;
   border: 1px solid var(--bg2);
-  border-radius: 5px;
-  padding: 3px 9px;
-  cursor: pointer;
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin: 8px 0 14px;
 }
-.reset-btn:hover { color: var(--fg); border-color: var(--bg3); }
-
-.section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+.panel-title {
+  margin: 0 0 8px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--amber);
 }
-.section-head .section-label { flex: 1; }
 
 .btn {
   font-family: var(--mono);
@@ -321,31 +461,48 @@ kbd {
 }
 .btn.primary:hover { filter: brightness(1.08); }
 
-.row-actions {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-.icon-btn {
-  font-family: var(--mono);
-  font-size: 11.5px;
-  color: var(--dim);
-  background: var(--bg1);
-  border: 1px solid var(--bg2);
-  border-radius: 5px;
-  padding: 3px 9px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.icon-btn:hover { color: var(--fg); border-color: var(--bg3); }
-.icon-btn.danger:hover { color: #fb4934; border-color: #fb493488; }
-
 .cmd-form {
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 4px 0;
 }
+.cat-form-row {
+  display: flex;
+  gap: 8px;
+}
+.icon-input {
+  width: 64px;
+  text-align: center;
+  font-size: 18px;
+}
+.icon-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.emoji-btn {
+  background: var(--bg1);
+  border: 1px solid var(--bg2);
+  border-radius: 5px;
+  padding: 3px 7px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.emoji-btn:hover { border-color: var(--bg3); }
+.emoji-btn.active { border-color: var(--amber); background: #fabd2f22; }
+
+.form-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dim);
+}
+.hint-var {
+  font-family: var(--mono);
+  color: var(--amber);
+  margin-right: 4px;
+}
+
 .form-input {
   font-family: var(--sans);
   font-size: 13.5px;
@@ -361,7 +518,42 @@ kbd {
 .form-input::placeholder { color: var(--bg3); }
 .form-actions { display: flex; gap: 8px; }
 
+/* ===== Statusbar kiểu tmux ===== */
+.statusbar {
+  display: flex;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  background: var(--bg1);
+  border-top: 1px solid var(--bg2);
+  color: var(--dim);
+}
+.status-chunk { padding: 6px 14px; border-right: 1px solid var(--bg2); white-space: nowrap; }
+.status-chunk.grow {
+  flex: 1;
+  border-right: none;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.status-chunk.status-pinned { color: var(--amber); }
+.status-chunk.status-notice { color: var(--aqua); }
+.status-chunk.mode {
+  background: var(--aqua);
+  color: var(--bg0);
+  font-weight: 700;
+}
+.status-chunk.mode-search { background: var(--amber); }
+.status-chunk.mode-insert { background: var(--orange); }
+
+/* ===== Mobile ===== */
 @media (max-width: 640px) {
-  .row-actions { order: 3; margin-left: 24px; flex-wrap: wrap; }
+  .shell { margin: 0; border-radius: 0; border-left: none; border-right: none; }
+  .hero { padding: 24px 16px 16px; }
+  .tabs, .content { padding-left: 16px; padding-right: 16px; }
+  .cmd-line { flex-wrap: wrap; }
+  .row-actions { order: 3; margin-left: 20px; flex-wrap: wrap; }
+  .cmd-desc, .var-panel { margin-left: 20px; }
   .section-head { flex-direction: column; align-items: stretch; }
+  .section-actions { justify-content: flex-end; flex-wrap: wrap; }
+  .status-chunk.grow { display: none; }
 }

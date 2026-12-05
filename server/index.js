@@ -47,18 +47,25 @@ app.get("/api/categories/:id", (req, res) => {
   res.json(cat);
 });
 
-// Tìm kiếm toàn cục: /api/search?q=docker
+function normalizeText(str = "") {
+  return str
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "d")
+    .toLowerCase();
+}
+
+// Tìm kiếm toàn cục (không phân biệt dấu tiếng Việt, hỗ trợ nhiều từ khoá): /api/search?q=docker ip
 app.get("/api/search", (req, res) => {
-  const q = (req.query.q || "").toString().trim().toLowerCase();
-  if (!q) return res.json([]);
+  const tokens = normalizeText((req.query.q || "").toString()).trim().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return res.json([]);
   const results = [];
   for (const cat of data.categories) {
+    const normCat = normalizeText(cat.name);
     for (const c of cat.commands) {
-      if (
-        c.cmd.toLowerCase().includes(q) ||
-        c.desc.toLowerCase().includes(q) ||
-        cat.name.toLowerCase().includes(q)
-      ) {
+      const haystack = `${normalizeText(c.cmd)} ${normalizeText(c.desc)} ${normCat}`;
+      if (tokens.every((t) => haystack.includes(t))) {
         results.push({ ...c, category: cat.name, categoryId: cat.id, icon: cat.icon });
       }
     }
@@ -76,6 +83,10 @@ if (fs.existsSync(clientDist)) {
   });
 }
 
-app.listen(PORT, () => {
-  console.log(`✅ DevOps Cheatsheet API chạy tại http://localhost:${PORT}`);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  app.listen(PORT, () => {
+    console.log(`✅ DevOps Cheatsheet API chạy tại http://localhost:${PORT}`);
+  });
+}
+
+export { app, normalizeText };

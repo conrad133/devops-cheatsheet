@@ -24,17 +24,24 @@ jobs:
         with:
           node-version: 22
 
-      - name: Cài & build frontend
+      - name: Cài, test & build frontend
         working-directory: client
         run: |
           npm ci
+          npm test
           npm run build
 
-      - name: Kiểm tra backend khởi động được
+      - name: Cài & chạy test backend
         working-directory: server
         run: |
           npm ci
-          node --check index.js
+          npm test
+
+      - name: Kiểm tra SQLite store (desktop)
+        working-directory: desktop
+        run: |
+          npm ci --omit=dev
+          npm test
 
   # ---------- 2. Build & push Docker image (chỉ khi push lên main) ----------
   docker:
@@ -73,8 +80,11 @@ jobs:
     needs: docker
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    env:
+      HAS_SSH_HOST: ${{ secrets.SSH_HOST != '' }}
     steps:
       - name: SSH và cập nhật container
+        if: env.HAS_SSH_HOST == 'true'
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.SSH_HOST }}

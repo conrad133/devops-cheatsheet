@@ -101,21 +101,20 @@ async function handleApi(req, res, url) {
     }
 
     if (url.pathname === "/api/search" && req.method === "GET") {
-    const q = (url.searchParams.get("q") || "").trim().toLowerCase();
-    if (!q) return json(res, 200, []);
-    const results = [];
-    for (const cat of data.categories) {
-      for (const c of cat.commands) {
-        if (
-          c.cmd.toLowerCase().includes(q) ||
-          c.desc.toLowerCase().includes(q) ||
-          cat.name.toLowerCase().includes(q)
-        ) {
-          results.push({ ...c, category: cat.name, categoryId: cat.id, icon: cat.icon });
+      const norm = (s = "") => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase();
+      const tokens = norm(url.searchParams.get("q") || "").trim().split(/\s+/).filter(Boolean);
+      if (!tokens.length) return json(res, 200, []);
+      const results = [];
+      for (const cat of data.categories) {
+        const normCat = norm(cat.name);
+        for (const c of cat.commands) {
+          const haystack = `${norm(c.cmd)} ${norm(c.desc)} ${normCat}`;
+          if (tokens.every((t) => haystack.includes(t))) {
+            results.push({ ...c, category: cat.name, categoryId: cat.id, icon: cat.icon });
+          }
         }
       }
-    }
-    return json(res, 200, results.slice(0, 50));
+      return json(res, 200, results.slice(0, 50));
     }
 
     json(res, 404, { error: "Not found" });

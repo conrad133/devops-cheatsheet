@@ -26,6 +26,7 @@ function validate(data) {
     for (const c of cat.commands) {
       if (typeof c.cmd !== "string" || !c.cmd.trim() || c.cmd.length > 10000 ||
           typeof c.desc !== "string" || c.desc.length > 10000 ||
+          (c.pinned !== undefined && typeof c.pinned !== "boolean") ||
           (c.uid !== undefined && (typeof c.uid !== "string" || c.uid.length > 100 || !c.uid)) ||
           (c.uid && uids.has(c.uid))) {
         throw new Error("Lệnh không hợp lệ");
@@ -51,8 +52,13 @@ async function openDatabase(userData) {
 
   db.run("PRAGMA foreign_keys = ON");
   db.run("CREATE TABLE IF NOT EXISTS categories (id TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL, description TEXT NOT NULL, position INTEGER NOT NULL)");
-  db.run("CREATE TABLE IF NOT EXISTS commands (uid TEXT PRIMARY KEY, category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE, cmd TEXT NOT NULL, description TEXT NOT NULL, position INTEGER NOT NULL)");
+  db.run("CREATE TABLE IF NOT EXISTS commands (uid TEXT PRIMARY KEY, category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE, cmd TEXT NOT NULL, description TEXT NOT NULL, position INTEGER NOT NULL, pinned INTEGER NOT NULL DEFAULT 0)");
   db.run("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+
+  const cmdCols = db.exec("PRAGMA table_info(commands)")[0]?.values || [];
+  if (!cmdCols.some((col) => col[1] === "pinned")) {
+    db.run("ALTER TABLE commands ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0");
+  }
 
   function value(sql) {
     const result = db.exec(sql);
@@ -65,12 +71,12 @@ async function openDatabase(userData) {
     try {
       db.run("DELETE FROM commands");
       db.run("DELETE FROM categories");
-      const cats = db.prepare("INSERT INTO categories VALUES (?, ?, ?, ?, ?)");
-      const cmds = db.prepare("INSERT INTO commands VALUES (?, ?, ?, ?, ?)");
+      const cats = db.prepare("INSERT INTO categories (id, name, icon, description, position) VALUES (?, ?, ?, ?, ?)");
+      const cmds = db.prepare("INSERT INTO commands (uid, category_id, cmd, description, position, pinned) VALUES (?, ?, ?, ?, ?, ?)");
       try {
         data.categories.forEach((cat, i) => {
           cats.run([cat.id, cat.name, cat.icon, cat.description, i]);
-          cat.commands.forEach((c, j) => cmds.run([c.uid || randomUUID(), cat.id, c.cmd, c.desc, j]));
+          cat.commands.forEach((c, j) => cmds.run([c.uid || randomUUID(), cat.id, c.cmd, c.desc, j, c.pinned ? 1 : 0]));
         });
       } finally {
         cats.free();
@@ -93,9 +99,9 @@ async function openDatabase(userData) {
       categories.push(cat);
       byId.set(id, cat);
     }
-    const cmds = db.exec("SELECT uid, category_id, cmd, description FROM commands ORDER BY category_id, position")[0];
-    for (const [uid, categoryId, cmd, desc] of cmds?.values || []) {
-      byId.get(categoryId).commands.push({ uid, cmd, desc });
+    const cmds = db.exec("SELECT uid, category_id, cmd, description, pinned FROM commands ORDER BY category_id, position")[0];
+    for (const [uid, categoryId, cmd, desc, pinned] of cmds?.values || []) {
+      byId.get(categoryId).commands.push(pinned ? { uid, cmd, desc, pinned: true } : { uid, cmd, desc });
     }
     return { categories };
   }
@@ -120,4 +126,4 @@ async function openDatabase(userData) {
   };
 }
 
-module.exports = { openDatabase };
+module.exports = { openDatabase, validate };
