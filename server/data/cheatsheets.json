@@ -145,6 +145,22 @@
         { "cmd": "ansible all -m apt -a \"name=nginx state=latest\" --become", "desc": "Cài/cập nhật nginx trên mọi server với quyền sudo" },
         { "cmd": "ansible-galaxy install geerlingguy.docker", "desc": "Cài role có sẵn từ Ansible Galaxy" }
       ]
+    },
+    {
+      "id": "helm",
+      "name": "Helm",
+      "icon": "⎈",
+      "description": "Quản lý gói cho Kubernetes: cài đặt chart, nâng cấp release và rollback nhanh.",
+      "commands": [
+        { "cmd": "helm repo add bitnami https://charts.bitnami.com/bitnami && helm repo update", "desc": "Thêm kho Helm chart và cập nhật danh sách chart mới nhất" },
+        { "cmd": "helm upgrade --install <release> <chart> -n <namespace> --create-namespace -f values.yaml", "desc": "Cài mới hoặc nâng cấp release với file cấu hình values.yaml" },
+        { "cmd": "helm list -A", "desc": "Liệt kê toàn bộ release trên mọi namespace" },
+        { "cmd": "helm history <release> -n <namespace>", "desc": "Xem lịch sử các phiên bản (revision) của một release" },
+        { "cmd": "helm rollback <release> <revision> -n <namespace>", "desc": "Quay lại một revision ổn định trước đó" },
+        { "cmd": "helm template <release> <chart> -f values.yaml", "desc": "Render thử manifest YAML ra màn hình để kiểm tra trước khi cài" },
+        { "cmd": "helm get values <release> -n <namespace>", "desc": "Xem các giá trị cấu hình đang áp dụng trên cluster" },
+        { "cmd": "helm uninstall <release> -n <namespace>", "desc": "Gỡ bỏ hoàn toàn một release khỏi namespace" }
+      ]
     }
   ]
 }

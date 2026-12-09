@@ -90,20 +90,32 @@ async function openDatabase(userData) {
     }
   }
 
-  function read() {
+  function readDatabase(targetDb) {
     const categories = [];
     const byId = new Map();
-    const cats = db.exec("SELECT id, name, icon, description FROM categories ORDER BY position")[0];
+    const cats = targetDb.exec("SELECT id, name, icon, description FROM categories ORDER BY position")[0];
     for (const [id, name, icon, description] of cats?.values || []) {
       const cat = { id, name, icon, description, commands: [] };
       categories.push(cat);
       byId.set(id, cat);
     }
-    const cmds = db.exec("SELECT uid, category_id, cmd, description, pinned FROM commands ORDER BY category_id, position")[0];
+    const cols = targetDb.exec("PRAGMA table_info(commands)")[0]?.values || [];
+    const hasPinned = cols.some((col) => col[1] === "pinned");
+    const cmds = targetDb.exec(
+      hasPinned
+        ? "SELECT uid, category_id, cmd, description, pinned FROM commands ORDER BY category_id, position"
+        : "SELECT uid, category_id, cmd, description, 0 FROM commands ORDER BY category_id, position"
+    )[0];
     for (const [uid, categoryId, cmd, desc, pinned] of cmds?.values || []) {
-      byId.get(categoryId).commands.push(pinned ? { uid, cmd, desc, pinned: true } : { uid, cmd, desc });
+      if (byId.has(categoryId)) {
+        byId.get(categoryId).commands.push(pinned ? { uid, cmd, desc, pinned: true } : { uid, cmd, desc });
+      }
     }
     return { categories };
+  }
+
+  function read() {
+    return readDatabase(db);
   }
 
   if (!value("SELECT COUNT(*) FROM categories")) replace(seed);
@@ -112,6 +124,7 @@ async function openDatabase(userData) {
     filename,
     read,
     replace,
+    seed: () => JSON.parse(JSON.stringify(seed)),
     migrationPending: () => value("SELECT value FROM meta WHERE key = 'local_migrated'") === undefined,
     migrate(local) {
       if (this.migrationPending()) {
@@ -123,6 +136,26 @@ async function openDatabase(userData) {
     },
     reset() { replace(seed); return read(); },
     backup() { return Buffer.from(db.export()); },
+    restore(bytes) {
+      if (!bytes || !(bytes instanceof Uint8Array) || bytes.length < 16) {
+        throw new Error("File SQLite không hợp lệ");
+      }
+      const header = Buffer.from(bytes.subarray(0, 16)).toString("utf8");
+      if (!header.startsWith("SQLite format 3")) {
+        throw new Error("Không phải định dạng file SQLite (.db)");
+      }
+      let importedDb;
+      try {
+        importedDb = new SQL.Database(bytes);
+        const importedData = readDatabase(importedDb);
+        replace(importedData);
+        return read();
+      } catch (err) {
+        throw new Error(`Không đọc được dữ liệu từ file .db: ${err.message}`);
+      } finally {
+        importedDb?.close();
+      }
+    },
   };
 }
 

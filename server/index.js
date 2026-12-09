@@ -27,6 +27,11 @@ app.get("/api/all", (_req, res) => {
   res.json(data);
 });
 
+// Bộ dữ liệu mẫu gốc — dùng để gộp thêm lệnh mới mà không mất lệnh cá nhân
+app.get("/api/seed", (_req, res) => {
+  res.json(data);
+});
+
 // Danh sách category (không kèm commands cho nhẹ)
 app.get("/api/categories", (_req, res) => {
   res.json(

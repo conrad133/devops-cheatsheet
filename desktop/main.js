@@ -2,7 +2,15 @@
 // Chạy một HTTP server nội bộ (chỉ lắng nghe 127.0.0.1) phục vụ frontend build
 // và API /api/* từ SQLite trên máy người dùng — app hoạt động offline 100%.
 
-const { app, BrowserWindow, shell } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  Menu,
+  Tray,
+  globalShortcut,
+  nativeImage,
+  shell,
+} = require("electron");
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -10,7 +18,16 @@ const { openDatabase } = require("./db");
 
 const ROOT = __dirname; // trong bản đóng gói, __dirname trỏ vào app.asar
 const PUBLIC_DIR = path.join(ROOT, "public");
+const QUICK_SHORTCUT = "CommandOrControl+Shift+Space";
+// Icon terminal >_ bảng màu Gruvbox 32x32 PNG nhúng sẵn cho cửa sổ & System Tray
+const TRAY_ICON_DATA_URL =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAk0lEQVR42mNgQAMBnq7/aYkZ8AGQAlkFRZpinI6gh+U4HUFPyzEcMRCWozhi1AGjDsDlgL4DNXA84A6glSNIcgAtHEEwDdDaEUQlQlo6guhcQCtHkJQNaeEIksuBAXXAgIbAgKaBAc0FA1oOkGL5r736BDFN6wKaO4BQUNLEAaMNkpHjgAHvmAyKrtmg6JwOVPccALYu/cwleHCYAAAAAElFTkSuQmCC";
+
 let store;
+let serverPort;
+let mainWindow = null;
+let tray = null;
+let isQuitting = false;
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -19,6 +36,8 @@ const MIME = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+  ".woff": "font/woff",
   ".woff2": "font/woff2",
 };
 
@@ -27,26 +46,34 @@ function json(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-function body(req) {
-  if (req.headers["content-type"]?.split(";")[0] !== "application/json") {
-    return Promise.reject(new Error("Content-Type phải là application/json"));
-  }
+function rawBody(req, maxBytes = 10 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0;
-    let chunks = [];
+    const chunks = [];
     req.on("data", (chunk) => {
       size += chunk.length;
-      if (size > 2 * 1024 * 1024) {
+      if (size > maxBytes) {
         reject(new Error("Dữ liệu quá lớn"));
         req.destroy();
-      } else chunks.push(chunk);
+      } else {
+        chunks.push(chunk);
+      }
     });
-    req.on("end", () => {
-      try { resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))); }
-      catch { reject(new Error("JSON không hợp lệ")); }
-    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
     req.on("error", reject);
   });
+}
+
+async function body(req) {
+  if (req.headers["content-type"]?.split(";")[0] !== "application/json") {
+    throw new Error("Content-Type phải là application/json");
+  }
+  const buf = await rawBody(req, 2 * 1024 * 1024);
+  try {
+    return JSON.parse(buf.toString("utf8"));
+  } catch {
+    throw new Error("JSON không hợp lệ");
+  }
 }
 
 async function handleApi(req, res, url) {
@@ -56,9 +83,11 @@ async function handleApi(req, res, url) {
   }
   try {
     if (url.pathname === "/api/health" && req.method === "GET") {
-      return json(res, 200, { status: "ok", desktop: true });
+      return json(res, 200, { status: "ok", desktop: true, shortcut: "Ctrl+Shift+Space" });
     }
-
+    if (url.pathname === "/api/seed" && req.method === "GET") {
+      return json(res, 200, store.seed());
+    }
     if (url.pathname === "/api/migrate" && req.method === "POST") {
       const payload = await body(req);
       return json(res, 200, store.migrate(payload.local || null));
@@ -70,6 +99,10 @@ async function handleApi(req, res, url) {
     if (url.pathname === "/api/reset" && req.method === "POST") {
       await body(req);
       return json(res, 200, store.reset());
+    }
+    if (url.pathname === "/api/restore-db" && req.method === "POST") {
+      const bytes = await rawBody(req, 10 * 1024 * 1024);
+      return json(res, 200, store.restore(bytes));
     }
     if (url.pathname === "/api/backup" && req.method === "GET") {
       const bytes = store.backup();
@@ -85,23 +118,28 @@ async function handleApi(req, res, url) {
     if (url.pathname === "/api/all" && req.method === "GET") return json(res, 200, data);
 
     if (url.pathname === "/api/categories" && req.method === "GET") {
-    return json(
-      res,
-      200,
-      data.categories.map(({ id, name, icon, description, commands }) => ({
-        id, name, icon, description, count: commands.length,
-      }))
-    );
+      return json(
+        res,
+        200,
+        data.categories.map(({ id, name, icon, description, commands }) => ({
+          id,
+          name,
+          icon,
+          description,
+          count: commands.length,
+        }))
+      );
     }
 
     const catMatch = url.pathname.match(/^\/api\/categories\/([\w-]+)$/);
     if (catMatch && req.method === "GET") {
-    const cat = data.categories.find((c) => c.id === catMatch[1]);
-    return cat ? json(res, 200, cat) : json(res, 404, { error: "Không tìm thấy category" });
+      const cat = data.categories.find((c) => c.id === catMatch[1]);
+      return cat ? json(res, 200, cat) : json(res, 404, { error: "Không tìm thấy category" });
     }
 
     if (url.pathname === "/api/search" && req.method === "GET") {
-      const norm = (s = "") => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase();
+      const norm = (s = "") =>
+        s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase();
       const tokens = norm(url.searchParams.get("q") || "").trim().split(/\s+/).filter(Boolean);
       if (!tokens.length) return json(res, 200, []);
       const results = [];
@@ -148,32 +186,119 @@ function startServer() {
   });
 }
 
-let serverPort;
+function showAndFocusSearch() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  mainWindow.webContents
+    .executeJavaScript('window.dispatchEvent(new CustomEvent("cheatsheet:focus-search"))')
+    .catch(() => {});
+}
+
+function toggleQuickWindow() {
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && mainWindow.isFocused()) {
+    mainWindow.hide();
+  } else {
+    showAndFocusSearch();
+  }
+}
+
+function setupTray(icon) {
+  try {
+    tray = new Tray(icon.resize({ width: 16, height: 16 }));
+    tray.setToolTip("DevOps Cheatsheet (Ctrl+Shift+Space)");
+    const rebuildMenu = () => {
+      const pinnedTop = Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isAlwaysOnTop());
+      const menu = Menu.buildFromTemplate([
+        { label: "Mở / Ẩn nhanh (Ctrl+Shift+Space)", click: toggleQuickWindow },
+        {
+          label: "Luôn nổi trên cùng",
+          type: "checkbox",
+          checked: pinnedTop,
+          click: (item) => {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.setAlwaysOnTop(item.checked);
+            }
+          },
+        },
+        { type: "separator" },
+        {
+          label: "Thoát DevOps Cheatsheet",
+          click: () => {
+            isQuitting = true;
+            app.quit();
+          },
+        },
+      ]);
+      tray.setContextMenu(menu);
+    };
+    rebuildMenu();
+    tray.on("click", toggleQuickWindow);
+    tray.on("right-click", rebuildMenu);
+  } catch {
+    tray = null;
+  }
+}
+
 async function createWindow() {
   if (!serverPort) serverPort = await startServer();
-  const win = new BrowserWindow({
-    width: 1000,
-    height: 760,
+  const appIcon = nativeImage.createFromDataURL(TRAY_ICON_DATA_URL);
+  mainWindow = new BrowserWindow({
+    width: 1020,
+    height: 780,
     minWidth: 420,
+    icon: appIcon,
     backgroundColor: "#1d2021",
     autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, nodeIntegration: false },
   });
   // Link ngoài (nếu có) mở bằng trình duyệt mặc định thay vì trong app
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
     return { action: "deny" };
   });
-  win.loadURL(`http://127.0.0.1:${serverPort}`);
+  // Nếu có khay hệ thống (System Tray), bấm dấu X sẽ thu gọn xuống khay để gọi nhanh bằng Ctrl+Shift+Space
+  mainWindow.on("close", (event) => {
+    if (!isQuitting && tray) {
+      event.preventDefault();
+      mainWindow.hide();
+    }
+  });
+  mainWindow.loadURL(`http://127.0.0.1:${serverPort}`);
 }
 
-app.whenReady().then(async () => {
-  store = await openDatabase(app.getPath("userData"));
-  await createWindow();
-}).catch(console.error);
-app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
-});
-app.on("activate", () => {
-  if (BrowserWindow.getAllWindows().length === 0) createWindow();
-});
+// Đảm bảo chỉ chạy 1 tiến trình duy nhất để bảo vệ file SQLite
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => showAndFocusSearch());
+
+  app.whenReady()
+    .then(async () => {
+      store = await openDatabase(app.getPath("userData"));
+      await createWindow();
+      setupTray(nativeImage.createFromDataURL(TRAY_ICON_DATA_URL));
+      try {
+        globalShortcut.register(QUICK_SHORTCUT, toggleQuickWindow);
+      } catch {}
+    })
+    .catch(console.error);
+
+  app.on("before-quit", () => {
+    isQuitting = true;
+  });
+  app.on("will-quit", () => {
+    globalShortcut.unregisterAll();
+  });
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin" && !tray) app.quit();
+  });
+  app.on("activate", () => {
+    showAndFocusSearch();
+  });
+}

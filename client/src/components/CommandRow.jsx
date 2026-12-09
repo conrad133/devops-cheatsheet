@@ -25,8 +25,7 @@ function CommandTokens({ cmd, varValues, query, onVarClick }) {
   for (const match of cmd.matchAll(PLACEHOLDER_RE)) {
     const start = match.index;
     if (start > lastIndex) {
-      const plain = cmd.slice(lastIndex, start);
-      parts.push({ type: "text", value: plain });
+      parts.push({ type: "text", value: cmd.slice(lastIndex, start) });
     }
     const name = match[1];
     parts.push({ type: "var", name, raw: match[0] });
@@ -47,7 +46,7 @@ function CommandTokens({ cmd, varValues, query, onVarClick }) {
         type="button"
         className={`cmd-var ${filled ? "filled" : ""}`}
         onClick={() => onVarClick(part.name)}
-        title={`Nhấn để điền giá trị cho <${part.name}>`}
+        title={`Nhấn để điền giá trị cho <${part.name}> (dùng chung cho mọi lệnh có cùng biến)`}
       >
         {filled || part.raw}
       </button>
@@ -62,6 +61,9 @@ export function CommandRow({
   highlightQuery = "",
   isSelected = false,
   externalCopied = false,
+  sharedVars = {},
+  onChangeVar,
+  onClearVars,
   onEdit,
   onDelete,
   onTogglePin,
@@ -70,15 +72,14 @@ export function CommandRow({
   const [editing, setEditing] = useState(false);
   const [copied, setCopied] = useState(false);
   const [varsOpen, setVarsOpen] = useState(false);
-  const [varValues, setVarValues] = useState({});
   const [focusVar, setFocusVar] = useState(null);
   const rowRef = useRef(null);
   const varInputRefs = useRef({});
 
   const placeholders = useMemo(() => extractPlaceholders(item.cmd), [item.cmd]);
   const finalCommand = useMemo(
-    () => resolveCommand(item.cmd, varValues),
-    [item.cmd, varValues]
+    () => resolveCommand(item.cmd, sharedVars),
+    [item.cmd, sharedVars]
   );
 
   useEffect(() => {
@@ -124,7 +125,7 @@ export function CommandRow({
   }
 
   const showCopied = copied || externalCopied;
-  const filledCount = placeholders.filter((p) => varValues[p]?.trim()).length;
+  const filledCount = placeholders.filter((p) => sharedVars[p]?.trim()).length;
 
   return (
     <div className={`cmd-row ${isSelected ? "selected" : ""}`} ref={rowRef}>
@@ -133,7 +134,7 @@ export function CommandRow({
         <code className="cmd-text">
           <CommandTokens
             cmd={item.cmd}
-            varValues={varValues}
+            varValues={sharedVars}
             query={highlightQuery}
             onVarClick={openVarEditor}
           />
@@ -197,10 +198,8 @@ export function CommandRow({
                   varInputRefs.current[name] = el;
                 }}
                 className="var-input"
-                value={varValues[name] || ""}
-                onChange={(e) =>
-                  setVarValues((prev) => ({ ...prev, [name]: e.target.value }))
-                }
+                value={sharedVars[name] || ""}
+                onChange={(e) => onChangeVar(name, e.target.value)}
                 placeholder={name}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
@@ -219,8 +218,8 @@ export function CommandRow({
             <button
               type="button"
               className="icon-btn"
-              onClick={() => setVarValues({})}
-              title="Xoá các giá trị đã điền"
+              onClick={() => onClearVars(placeholders)}
+              title="Xoá các giá trị biến của lệnh này"
             >
               Xoá biến
             </button>

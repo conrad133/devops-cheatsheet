@@ -59,6 +59,20 @@ test("SQLite desktop store lưu lệnh ghim, danh mục mới và tự nâng c�
     // Dữ liệu sai phải bị chặn và không làm hỏng dữ liệu cũ
     assert.throws(() => reopened.replace({ categories: [] }));
     assert.equal(reopened.read().categories.length, 2);
+
+    // Sao lưu ra bytes và khôi phục trực tiếp qua restore(bytes)
+    const backupBytes = reopened.backup();
+    reopened.reset();
+    assert.ok(reopened.read().categories.length >= 9);
+    assert.ok(reopened.seed().categories.some((c) => c.id === "helm"));
+
+    const restored = reopened.restore(backupBytes);
+    assert.equal(restored.categories.length, 2);
+    assert.equal(restored.categories[0].commands[0].pinned, true);
+
+    // File rác không phải SQLite phải bị từ chối an toàn
+    assert.throws(() => reopened.restore(Buffer.from("not-a-sqlite-file")), /SQLite/);
+    assert.equal(reopened.read().categories.length, 2);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

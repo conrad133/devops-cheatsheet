@@ -203,3 +203,70 @@ export function highlightSegments(text = "", rawQuery = "") {
   if (current) segments.push({ text: current, match: currentMatch });
   return segments;
 }
+
+// Gộp dữ liệu mới (từ file JSON hoặc bộ lệnh mẫu mới) vào dữ liệu hiện có mà không ghi đè lệnh cá nhân
+export function mergeCheatsheetData(current, incoming) {
+  const normalizedIncoming = validateImportData(incoming);
+  const usedUids = new Set();
+  const categories = current.categories.map((cat) => ({
+    ...cat,
+    commands: cat.commands.map((c) => {
+      const uid = c.uid || makeId();
+      usedUids.add(uid);
+      return { ...c, uid };
+    }),
+  }));
+
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  let addedCategories = 0;
+  let addedCommands = 0;
+
+  function freshUid(candidate) {
+    if (candidate && !usedUids.has(candidate)) {
+      usedUids.add(candidate);
+      return candidate;
+    }
+    let next = makeId();
+    while (usedUids.has(next)) next = makeId();
+    usedUids.add(next);
+    return next;
+  }
+
+  for (const incCat of normalizedIncoming.categories) {
+    const existingCat = byId.get(incCat.id);
+    if (!existingCat) {
+      if (categories.length >= 100) continue;
+      const newCommands = incCat.commands.map((c) => ({
+        ...c,
+        uid: freshUid(c.uid),
+      }));
+      const clonedCat = { ...incCat, commands: newCommands };
+      categories.push(clonedCat);
+      byId.set(clonedCat.id, clonedCat);
+      addedCategories += 1;
+      addedCommands += newCommands.length;
+    } else {
+      const existingCmdSet = new Set(
+        existingCat.commands.map((c) => c.cmd.trim().replace(/\s+/g, " "))
+      );
+      for (const incCmd of incCat.commands) {
+        const key = incCmd.cmd.trim().replace(/\s+/g, " ");
+        if (!existingCmdSet.has(key)) {
+          existingCmdSet.add(key);
+          existingCat.commands.push({
+            ...incCmd,
+            uid: freshUid(incCmd.uid),
+          });
+          addedCommands += 1;
+        }
+      }
+    }
+  }
+
+  return {
+    data: { categories },
+    addedCategories,
+    addedCommands,
+  };
+}
+

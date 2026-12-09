@@ -1,16 +1,17 @@
 # ⌨️ DevOps Cheatsheet
 
-Ứng dụng fullstack tra cứu nhanh lệnh **Docker, Kubernetes, Git, Linux, CI/CD, Terraform, Nginx, Ansible** — có tìm kiếm toàn cục, copy lệnh 1 chạm, giao diện terminal gruvbox.
+Ứng dụng fullstack tra cứu nhanh lệnh **Docker, Kubernetes, Helm, Git, Linux, CI/CD, Terraform, Nginx, Ansible** — tìm kiếm không dấu, điền nhanh biến `<placeholder>` dùng chung giữa các lệnh, ghim lệnh yêu thích, xuất/nhập JSON, hoạt động offline 100% (nhúng sẵn font + PWA + Desktop SQLite).
 
-**Stack:** React 18 (Vite) · Node.js 22 + Express · Docker multi-stage · GitHub Actions CI/CD
+**Stack:** React 18 (Vite) · Node.js 22 + Express · Electron + SQLite · Docker multi-stage · GitHub Actions CI/CD
 
 ```
 devops-cheatsheet/
-├── client/                  # Frontend React + Vite
-│   └── src/                 # App.jsx, styles.css
+├── client/                  # Frontend React + Vite (font offline + PWA)
+│   └── src/                 # App.jsx, components/, utils/, styles.css
 ├── server/                  # Backend Express
 │   ├── index.js             # API + phục vụ static build
-│   └── data/cheatsheets.json# Dữ liệu lệnh (thêm/sửa tại đây)
+│   └── data/cheatsheets.json# Dữ liệu lệnh mẫu (thêm/sửa tại đây)
+├── desktop/                 # Bản Electron offline (SQLite + System Tray)
 ├── Dockerfile               # Multi-stage: build client → runtime Node
 ├── docker-compose.yml
 └── .github/workflows/ci-cd.yml
@@ -21,9 +22,11 @@ devops-cheatsheet/
 | Endpoint | Mô tả |
 |---|---|
 | `GET /api/health` | Health check (dùng cho healthcheck/probe) |
+| `GET /api/all` | Toàn bộ danh mục và lệnh khởi tạo |
+| `GET /api/seed` | Bộ dữ liệu mẫu gốc (dùng để gộp thêm lệnh mới không mất lệnh cá nhân) |
 | `GET /api/categories` | Danh sách category + số lệnh |
 | `GET /api/categories/:id` | Toàn bộ lệnh của một category |
-| `GET /api/search?q=...` | Tìm kiếm toàn cục |
+| `GET /api/search?q=...` | Tìm kiếm toàn cục (không phân biệt dấu tiếng Việt, nhiều từ khoá) |
 
 ## 🧑‍💻 Chạy môi trường dev
 
@@ -123,6 +126,6 @@ Khi chạy phiên bản mới lần đầu, app cố chuyển dữ liệu localS
 phiên hiện tại sang SQLite. Bản Electron cũ dùng cổng ngẫu nhiên, nên
 localStorage của những phiên trước có thể không còn truy cập được.
 
-Nút **↓ sao lưu** tải file `.db` hiện tại. Để phục hồi, đóng app rồi chép file
-đã sao lưu vào đường dẫn `cheatsheets.db` ở trên. Trình gỡ cài đặt không xoá
-thư mục dữ liệu này, nên nội dung tự thêm vẫn có thể được giữ khi cài lại.
+Nút **↓ sao lưu .db** tải file `.db` hiện tại và nút **↑ khôi phục .db** cho phép nạp lại trực tiếp trên giao diện (hoặc đóng app rồi chép file vào đường dẫn `cheatsheets.db` ở trên). Ngoài ra cả bản Web và Desktop đều hỗ trợ **↓ xuất JSON** / **↑ nhập JSON** (có chế độ **Gộp thêm** không làm mất lệnh cũ). Trình gỡ cài đặt không xoá thư mục dữ liệu này, nên nội dung tự thêm vẫn được giữ khi cài lại.
+
+Trên bản Desktop, ứng dụng chạy kèm biểu tượng ở khay hệ thống (**System Tray**) và hỗ trợ phím tắt toàn cục **`Ctrl + Shift + Space`** (`Cmd + Shift + Space` trên macOS) để bật/ẩn nhanh cửa sổ tra cứu từ bất kỳ màn hình làm việc nào.

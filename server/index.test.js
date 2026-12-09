@@ -20,8 +20,12 @@ test("API health, categories, and accent-insensitive multi-token search", async 
     assert.equal(health.status, "ok");
 
     const categories = await fetch(`${baseUrl}/api/categories`).then((r) => r.json());
-    assert.ok(Array.isArray(categories) && categories.length >= 8);
+    assert.ok(Array.isArray(categories) && categories.length >= 9);
     assert.ok(categories.every((c) => c.id && c.name && c.count > 0));
+    assert.ok(categories.some((c) => c.id === "helm"));
+
+    const seed = await fetch(`${baseUrl}/api/seed`).then((r) => r.json());
+    assert.equal(seed.categories.length, categories.length);
 
     const docker = await fetch(`${baseUrl}/api/categories/docker`).then((r) => r.json());
     assert.equal(docker.id, "docker");

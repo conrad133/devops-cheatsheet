@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   extractPlaceholders,
   highlightSegments,
+  mergeCheatsheetData,
   normalizeText,
   resolveCommand,
   searchCommands,
@@ -89,4 +90,51 @@ test("validateImportData chuẩn hoá dữ liệu hợp lệ và chặn dữ li�
       }),
     /không hợp lệ/
   );
+});
+
+test("mergeCheatsheetData chỉ bổ sung lệnh và danh mục mới, giữ nguyên chỉnh sửa cá nhân", () => {
+  const current = {
+    categories: [
+      {
+        id: "docker",
+        name: "Docker",
+        icon: "🐳",
+        description: "Container",
+        commands: [
+          { uid: "u1", cmd: "docker ps", desc: "Mô tả riêng của tôi", pinned: true },
+        ],
+      },
+    ],
+  };
+  const incoming = {
+    categories: [
+      {
+        id: "docker",
+        name: "Docker",
+        icon: "🐳",
+        description: "Container",
+        commands: [
+          { uid: "u1", cmd: "docker ps", desc: "Mô tả gốc" },
+          { cmd: "docker stats", desc: "Xem CPU/RAM" },
+        ],
+      },
+      {
+        id: "helm",
+        name: "Helm",
+        icon: "⎈",
+        description: "K8s package manager",
+        commands: [{ cmd: "helm list -A", desc: "Liệt kê release" }],
+      },
+    ],
+  };
+
+  const merged = mergeCheatsheetData(current, incoming);
+  assert.equal(merged.addedCategories, 1);
+  assert.equal(merged.addedCommands, 2);
+  assert.equal(merged.data.categories.length, 2);
+  // Lệnh cũ giữ nguyên mô tả cá nhân và trạng thái ghim
+  assert.equal(merged.data.categories[0].commands[0].desc, "Mô tả riêng của tôi");
+  assert.equal(merged.data.categories[0].commands[0].pinned, true);
+  assert.equal(merged.data.categories[0].commands[1].cmd, "docker stats");
+  assert.equal(merged.data.categories[1].id, "helm");
 });

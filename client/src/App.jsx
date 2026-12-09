@@ -1,8 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ImportJsonModal,
+  ResetSyncModal,
+  ShortcutsModal,
+} from "./components/ActionModals";
 import { CategoryForm, CommandForm } from "./components/CommandForms";
 import { CommandRow } from "./components/CommandRow";
 import {
   makeId,
+  mergeCheatsheetData,
+  resolveCommand,
   searchCommands,
   slugifyCategoryId,
   validateImportData,
@@ -39,6 +46,10 @@ export default function App() {
   const [editingCategory, setEditingCategory] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [copiedUid, setCopiedUid] = useState(null);
+  const [sharedVars, setSharedVars] = useState({});
+  const [pendingImport, setPendingImport] = useState(null);
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(false);
   const [notice, setNotice] = useState(null);
   const [error, setError] = useState(null);
   const [desktop, setDesktop] = useState(false);
@@ -47,6 +58,7 @@ export default function App() {
   const saveQueue = useRef(Promise.resolve());
   const inputRef = useRef(null);
   const fileInputRef = useRef(null);
+  const dbFileInputRef = useRef(null);
   const noticeTimerRef = useRef(null);
   const debouncedQuery = useDebounce(query);
 
@@ -93,6 +105,16 @@ export default function App() {
     load();
   }, []);
 
+  // Nhận sự kiện từ phím tắt toàn cục Ctrl+Shift+Space trên bản Desktop Electron
+  useEffect(() => {
+    function onFocusSearch() {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }
+    window.addEventListener("cheatsheet:focus-search", onFocusSearch);
+    return () => window.removeEventListener("cheatsheet:focus-search", onFocusSearch);
+  }, []);
+
   // Mọi thay đổi đều lưu lại ngay
   function save(next) {
     setData(next);
@@ -112,6 +134,27 @@ export default function App() {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       } catch {}
     }
+  }
+
+  function handleChangeVar(name, val) {
+    setSharedVars((prev) => {
+      const next = { ...prev };
+      if (val) next[name] = val;
+      else delete next[name];
+      return next;
+    });
+  }
+
+  function handleClearVars(names) {
+    if (!names) {
+      setSharedVars({});
+      return;
+    }
+    setSharedVars((prev) => {
+      const next = { ...prev };
+      for (const n of names) delete next[n];
+      return next;
+    });
   }
 
   function addCommand(catId, vals) {
@@ -220,30 +263,67 @@ export default function App() {
   async function handleImportFile(e) {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file) return;
+    if (!file || !data) return;
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);
       const validated = validateImportData(parsed);
-      const cmdCount = validated.categories.reduce((s, c) => s + c.commands.length, 0);
-      if (
-        !window.confirm(
-          `Nhập dữ liệu từ "${file.name}"?\nGồm ${validated.categories.length} danh mục (${cmdCount} lệnh). Dữ liệu hiện tại sẽ được thay thế.`
-        )
-      ) {
-        return;
-      }
-      save(validated);
-      setActive(validated.categories[0]?.id || null);
-      setQuery("");
-      flashNotice(`Đã nhập ${validated.categories.length} danh mục (${cmdCount} lệnh)`);
+      const totalCommands = validated.categories.reduce((s, c) => s + c.commands.length, 0);
+      const mergedPreview = mergeCheatsheetData(data, validated);
+      setPendingImport({
+        fileName: file.name,
+        validated,
+        merged: mergedPreview.data,
+        totalCategories: validated.categories.length,
+        totalCommands,
+        addedCategories: mergedPreview.addedCategories,
+        addedCommands: mergedPreview.addedCommands,
+      });
     } catch (err) {
       setError(`Không nhập được file JSON: ${err.message}`);
     }
   }
 
-  async function resetAll() {
-    if (!window.confirm("Khôi phục dữ liệu gốc? Mọi lệnh bạn đã thêm/sửa/xoá sẽ mất.")) return;
+  function confirmImportMerge() {
+    if (!pendingImport) return;
+    save(pendingImport.merged);
+    flashNotice(
+      `Đã gộp thêm ${pendingImport.addedCategories} danh mục, ${pendingImport.addedCommands} lệnh mới`
+    );
+    setPendingImport(null);
+  }
+
+  function confirmImportReplace() {
+    if (!pendingImport) return;
+    save(pendingImport.validated);
+    setActive(pendingImport.validated.categories[0]?.id || null);
+    setQuery("");
+    flashNotice(
+      `Đã thay thế bằng ${pendingImport.totalCategories} danh mục (${pendingImport.totalCommands} lệnh)`
+    );
+    setPendingImport(null);
+  }
+
+  async function syncMissingSeedCommands() {
+    setShowResetModal(false);
+    try {
+      const seedRaw = await api("/api/seed");
+      const merged = mergeCheatsheetData(data, seedRaw);
+      save(merged.data);
+      if (merged.addedCategories > 0 || merged.addedCommands > 0) {
+        flashNotice(
+          `Đã bổ sung ${merged.addedCategories} danh mục mới, ${merged.addedCommands} lệnh mẫu`
+        );
+      } else {
+        flashNotice("Dữ liệu của bạn đã có đầy đủ mọi lệnh mẫu mới nhất");
+      }
+    } catch (e) {
+      setError(`Không đồng bộ được lệnh mẫu: ${e.message}`);
+    }
+  }
+
+  async function hardResetAll() {
+    setShowResetModal(false);
     if (desktopRef.current) {
       await saveQueue.current;
       try {
@@ -255,7 +335,7 @@ export default function App() {
         setData(fresh);
         setActive(fresh.categories[0]?.id || null);
         setError(null);
-        flashNotice("Đã khôi phục dữ liệu gốc");
+        flashNotice("Đã khôi phục hoàn toàn về mặc định");
       } catch (e) {
         setError(`Không khôi phục được dữ liệu: ${e.message}`);
       }
@@ -268,12 +348,12 @@ export default function App() {
         const seeded = withIds(raw);
         save(seeded);
         setActive(seeded.categories[0]?.id || null);
-        flashNotice("Đã khôi phục dữ liệu gốc");
+        flashNotice("Đã khôi phục hoàn toàn về mặc định");
       })
       .catch(() => setError("Không tải được dữ liệu gốc từ server."));
   }
 
-  async function backup() {
+  async function backupDb() {
     await saveQueue.current;
     try {
       const response = await fetch("/api/backup");
@@ -287,6 +367,34 @@ export default function App() {
       flashNotice("Đã tải bản sao SQLite (.db)");
     } catch (e) {
       setError(`Không sao lưu được: ${e.message}`);
+    }
+  }
+
+  async function handleRestoreDbFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (
+      !window.confirm(
+        `Khôi phục cơ sở dữ liệu SQLite từ "${file.name}"?\nDữ liệu hiện tại trên máy sẽ được thay bằng bản sao lưu này.`
+      )
+    ) {
+      return;
+    }
+    await saveQueue.current;
+    try {
+      const bytes = await file.arrayBuffer();
+      const restored = await api("/api/restore-db", {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: bytes,
+      });
+      setData(restored);
+      setActive(restored.categories[0]?.id || null);
+      setError(null);
+      flashNotice(`Đã khôi phục SQLite từ "${file.name}"`);
+    } catch (err) {
+      setError(`Không khôi phục được file .db: ${err.message}`);
     }
   }
 
@@ -320,13 +428,34 @@ export default function App() {
     setSelectedIndex(0);
   }, [debouncedQuery]);
 
-  // Phím tắt toàn trang: / để tìm kiếm, Esc để xoá tìm kiếm
+  const modalOpen = Boolean(pendingImport || showResetModal || showShortcuts);
+
+  // Phím tắt toàn trang: / tìm kiếm, ? bảng phím tắt, 1-9 chuyển tab, Esc xoá tìm kiếm
   useEffect(() => {
     function onKey(e) {
+      if (modalOpen) return;
       const tag = document.activeElement?.tagName;
-      if (e.key === "/" && tag !== "INPUT" && tag !== "TEXTAREA") {
+      const inField = tag === "INPUT" || tag === "TEXTAREA";
+
+      if (e.key === "/" && !inField) {
         e.preventDefault();
         inputRef.current?.focus();
+      } else if (e.key === "?" && !inField) {
+        e.preventDefault();
+        setShowShortcuts(true);
+      } else if (!inField && !e.ctrlKey && !e.metaKey && !e.altKey && /^[1-9]$/.test(e.key) && data) {
+        const tabs = [
+          ...(pinnedCommands.length > 0 ? [PINNED_TAB] : []),
+          ...data.categories.map((c) => c.id),
+        ];
+        const target = tabs[Number(e.key) - 1];
+        if (target) {
+          e.preventDefault();
+          setActive(target);
+          setAdding(false);
+          setAddingCategory(false);
+          setEditingCategory(false);
+        }
       } else if (e.key === "Escape" && query) {
         setQuery("");
         inputRef.current?.blur();
@@ -334,7 +463,7 @@ export default function App() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [query]);
+  }, [query, modalOpen, data, pinnedCommands.length]);
 
   async function handleSearchKeyDown(e) {
     if (!results?.length) return;
@@ -348,10 +477,11 @@ export default function App() {
       const chosen = results[selectedIndex];
       if (!chosen) return;
       e.preventDefault();
+      const resolved = resolveCommand(chosen.cmd, sharedVars);
       try {
-        await navigator.clipboard.writeText(chosen.cmd);
+        await navigator.clipboard.writeText(resolved);
         setCopiedUid(chosen.uid);
-        flashNotice(`✓ Đã chép: ${chosen.cmd}`);
+        flashNotice(`✓ Đã chép: ${resolved.split("\n")[0]}`);
         setTimeout(() => setCopiedUid(null), 1500);
       } catch {}
     }
@@ -359,9 +489,10 @@ export default function App() {
 
   const searching = results !== null;
   const viewingPinned = !searching && active === PINNED_TAB;
-  const detail = !searching && !viewingPinned
-    ? data?.categories.find((c) => c.id === active) || null
-    : null;
+  const detail =
+    !searching && !viewingPinned
+      ? data?.categories.find((c) => c.id === active) || null
+      : null;
 
   const sortedDetailCommands = useMemo(() => {
     if (!detail) return [];
@@ -370,8 +501,13 @@ export default function App() {
     );
   }, [detail]);
 
+  const activeVarEntries = Object.entries(sharedVars).filter(([, v]) => v.trim());
   const total = data ? data.categories.reduce((s, c) => s + c.commands.length, 0) : 0;
-  const mode = searching ? "SEARCH" : adding || addingCategory || editingCategory ? "INSERT" : "NORMAL";
+  const mode = searching
+    ? "SEARCH"
+    : adding || addingCategory || editingCategory
+    ? "INSERT"
+    : "NORMAL";
 
   return (
     <div className="shell">
@@ -390,7 +526,7 @@ export default function App() {
             type="button"
             className="toolbar-btn"
             onClick={() => fileInputRef.current?.click()}
-            title="Nhập dữ liệu từ file JSON"
+            title="Nhập hoặc gộp dữ liệu từ file JSON"
           >
             ↑ nhập JSON
           </button>
@@ -403,22 +539,39 @@ export default function App() {
             ↓ xuất JSON
           </button>
           {desktop && (
-            <button
-              type="button"
-              className="toolbar-btn"
-              onClick={backup}
-              title="Lưu bản sao SQLite (.db)"
-            >
-              ↓ sao lưu .db
-            </button>
+            <>
+              <input
+                ref={dbFileInputRef}
+                type="file"
+                accept=".db,.sqlite,.sqlite3,application/vnd.sqlite3,application/octet-stream"
+                hidden
+                onChange={handleRestoreDbFile}
+              />
+              <button
+                type="button"
+                className="toolbar-btn"
+                onClick={() => dbFileInputRef.current?.click()}
+                title="Khôi phục trực tiếp từ file sao lưu SQLite (.db)"
+              >
+                ↑ khôi phục .db
+              </button>
+              <button
+                type="button"
+                className="toolbar-btn"
+                onClick={backupDb}
+                title="Lưu bản sao SQLite (.db)"
+              >
+                ↓ sao lưu .db
+              </button>
+            </>
           )}
           <button
             type="button"
             className="toolbar-btn"
-            onClick={resetAll}
-            title="Khôi phục dữ liệu gốc"
+            onClick={() => setShowResetModal(true)}
+            title="Đồng bộ lệnh mẫu mới hoặc khôi phục về mặc định"
           >
-            ↺ khôi phục gốc
+            ↺ đồng bộ / gốc
           </button>
         </div>
       </header>
@@ -426,8 +579,8 @@ export default function App() {
       <div className="hero">
         <h1 className="hero-title">DevOps Cheatsheet</h1>
         <p className="hero-sub">
-          Tra cứu không dấu, điền nhanh biến <code>{`<...>
-          `.trim()}</code>, ghim lệnh tủ. Nhấn <kbd>/</kbd> để tìm, <kbd>↑</kbd><kbd>↓</kbd> + <kbd>Enter</kbd> để chép.
+          Tra cứu không dấu, điền biến <code>{`<...>`}</code> dùng chung giữa các lệnh, ghim lệnh
+          tủ. Nhấn <kbd>/</kbd> tìm, <kbd>1</kbd>–<kbd>9</kbd> chuyển tab, <kbd>?</kbd> xem phím tắt.
         </p>
         <label className="search-prompt">
           <span className="search-user">dev@ops</span>
@@ -439,7 +592,7 @@ export default function App() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleSearchKeyDown}
-            placeholder='"docker ip", "khoi dong", "rollout", "ssl"...'
+            placeholder='"docker ip", "khoi dong", "helm", "rollout"...'
             aria-label="Tìm kiếm lệnh"
           />
         </label>
@@ -495,6 +648,32 @@ export default function App() {
         </nav>
       )}
 
+      {activeVarEntries.length > 0 && (
+        <div className="active-vars-bar" aria-label="Biến đang điền sẵn">
+          <span className="active-vars-label">Biến đang dùng:</span>
+          {activeVarEntries.map(([name, val]) => (
+            <span key={name} className="active-var-chip">
+              <code>{`<${name}>`}</code>=<strong>{val}</strong>
+              <button
+                type="button"
+                onClick={() => handleChangeVar(name, "")}
+                aria-label={`Xoá biến ${name}`}
+                title={`Xoá giá trị biến <${name}>`}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+          <button
+            type="button"
+            className="active-vars-clear"
+            onClick={() => handleClearVars()}
+          >
+            Xoá tất cả
+          </button>
+        </div>
+      )}
+
       <main className="content">
         {!searching && addingCategory && (
           <div className="panel-box">
@@ -522,10 +701,13 @@ export default function App() {
                 highlightQuery={debouncedQuery}
                 isSelected={idx === selectedIndex}
                 externalCopied={copiedUid === r.uid}
+                sharedVars={sharedVars}
+                onChangeVar={handleChangeVar}
+                onClearVars={handleClearVars}
                 onEdit={editCommand}
                 onDelete={deleteCommand}
                 onTogglePin={togglePin}
-                onCopySuccess={(cmd) => flashNotice(`✓ Đã chép: ${cmd}`)}
+                onCopySuccess={(cmd) => flashNotice(`✓ Đã chép: ${cmd.split("\n")[0]}`)}
               />
             ))}
           </>
@@ -542,10 +724,13 @@ export default function App() {
                 item={r}
                 catId={r.categoryId}
                 showCategory
+                sharedVars={sharedVars}
+                onChangeVar={handleChangeVar}
+                onClearVars={handleClearVars}
                 onEdit={editCommand}
                 onDelete={deleteCommand}
                 onTogglePin={togglePin}
-                onCopySuccess={(cmd) => flashNotice(`✓ Đã chép: ${cmd}`)}
+                onCopySuccess={(cmd) => flashNotice(`✓ Đã chép: ${cmd.split("\n")[0]}`)}
               />
             ))}
           </>
@@ -616,10 +801,13 @@ export default function App() {
                 key={c.uid}
                 item={c}
                 catId={detail.id}
+                sharedVars={sharedVars}
+                onChangeVar={handleChangeVar}
+                onClearVars={handleClearVars}
                 onEdit={editCommand}
                 onDelete={deleteCommand}
                 onTogglePin={togglePin}
-                onCopySuccess={(cmd) => flashNotice(`✓ Đã chép: ${cmd}`)}
+                onCopySuccess={(cmd) => flashNotice(`✓ Đã chép: ${cmd.split("\n")[0]}`)}
               />
             ))}
 
@@ -641,10 +829,39 @@ export default function App() {
           <span className="status-chunk status-pinned">★ {pinnedCommands.length}</span>
         )}
         <span className={`status-chunk grow ${notice ? "status-notice" : ""}`}>
-          {notice || "dữ liệu lưu trên máy bạn"}
+          {notice || (desktop ? "SQLite offline · Ctrl+Shift+Space" : "dữ liệu lưu trên máy bạn")}
         </span>
+        <button
+          type="button"
+          className="status-chunk status-btn"
+          onClick={() => setShowShortcuts(true)}
+          title="Xem danh sách phím tắt (?)"
+        >
+          ? phím tắt
+        </button>
         <span className="status-chunk">utf-8</span>
       </footer>
+
+      {pendingImport && (
+        <ImportJsonModal
+          pendingImport={pendingImport}
+          onMerge={confirmImportMerge}
+          onReplace={confirmImportReplace}
+          onClose={() => setPendingImport(null)}
+        />
+      )}
+
+      {showResetModal && (
+        <ResetSyncModal
+          onSyncSeed={syncMissingSeedCommands}
+          onHardReset={hardResetAll}
+          onClose={() => setShowResetModal(false)}
+        />
+      )}
+
+      {showShortcuts && (
+        <ShortcutsModal desktop={desktop} onClose={() => setShowShortcuts(false)} />
+      )}
     </div>
   );
 }

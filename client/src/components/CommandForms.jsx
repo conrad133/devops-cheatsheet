@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { extractPlaceholders } from "../utils/cheatsheet";
 
-const ICON_PRESETS = ["📦", "☁️", "🛡️", "🗄️", "📊", "🔧", "🚀", "🌐", "⚙️", "🔥"];
+const ICON_PRESETS = ["📦", "☁️", "🛡️", "🗄️", "📊", "🔧", "🚀", "🌐", "⚙️", "🔥", "⎈"];
 
-// Form dùng chung cho cả thêm mới và sửa lệnh
+// Form dùng chung cho cả thêm mới và sửa lệnh (hỗ trợ cả lệnh 1 dòng và script nhiều dòng)
 export function CommandForm({ initial, onSave, onCancel }) {
   const [cmd, setCmd] = useState(initial?.cmd || "");
   const [desc, setDesc] = useState(initial?.desc || "");
@@ -14,13 +14,25 @@ export function CommandForm({ initial, onSave, onCancel }) {
   }, []);
 
   const detectedVars = extractPlaceholders(cmd);
+  const lineCount = Math.min(8, Math.max(1, cmd.split("\n").length));
 
   function submit() {
     if (!cmd.trim()) return;
     onSave({ cmd: cmd.trim(), desc: desc.trim() || "(chưa có mô tả)" });
   }
 
-  function handleKeyDown(e) {
+  function handleCmdKeyDown(e) {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      submit();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      onCancel();
+    }
+  }
+
+  function handleDescKeyDown(e) {
     if (e.key === "Enter") {
       e.preventDefault();
       submit();
@@ -33,29 +45,33 @@ export function CommandForm({ initial, onSave, onCancel }) {
 
   return (
     <div className="cmd-form">
-      <input
+      <textarea
         ref={cmdRef}
-        className="form-input mono"
+        rows={lineCount}
+        className="form-input mono cmd-textarea"
         value={cmd}
         onChange={(e) => setCmd(e.target.value)}
-        placeholder="Lệnh, vd: kubectl logs -f <pod-name> -n <namespace>"
-        onKeyDown={handleKeyDown}
+        placeholder="Lệnh hoặc script (Shift+Enter để xuống dòng), vd: kubectl logs -f <pod-name> -n <namespace>"
+        onKeyDown={handleCmdKeyDown}
       />
-      {detectedVars.length > 0 && (
-        <p className="form-hint">
-          Biến động phát hiện:{" "}
-          {detectedVars.map((v) => (
-            <code key={v} className="hint-var">{`<${v}>`}</code>
-          ))}{" "}
-          — có thể điền nhanh giá trị trước khi sao chép.
-        </p>
-      )}
+      <p className="form-hint">
+        {detectedVars.length > 0 ? (
+          <>
+            Biến động:{" "}
+            {detectedVars.map((v) => (
+              <code key={v} className="hint-var">{`<${v}>`}</code>
+            ))}
+            {" · "}
+          </>
+        ) : null}
+        <span>Nhấn <kbd>Enter</kbd> để lưu, <kbd>Shift</kbd>+<kbd>Enter</kbd> để xuống dòng nhiều lệnh.</span>
+      </p>
       <input
         className="form-input"
         value={desc}
         onChange={(e) => setDesc(e.target.value)}
         placeholder="Mô tả lệnh làm gì"
-        onKeyDown={handleKeyDown}
+        onKeyDown={handleDescKeyDown}
       />
       <div className="form-actions">
         <button type="button" className="btn primary" onClick={submit}>Lưu</button>
@@ -114,7 +130,7 @@ export function CategoryForm({ initial, onSave, onCancel }) {
           style={{ flex: 1 }}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="Tên danh mục, vd: Helm, AWS CLI, PostgreSQL..."
+          placeholder="Tên danh mục, vd: AWS CLI, PostgreSQL, Prometheus..."
           maxLength={80}
           onKeyDown={handleKeyDown}
         />

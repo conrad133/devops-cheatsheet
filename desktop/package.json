@@ -8,6 +8,8 @@
   "scripts": {
     "start": "electron .",
     "dist:win": "electron-builder --win --publish never",
+    "dist:linux": "electron-builder --linux --publish never",
+    "dist:mac": "electron-builder --mac --publish never",
     "test": "node --test db.test.js"
   },
   "devDependencies": {
@@ -23,6 +25,14 @@
         { "target": "nsis", "arch": ["x64"] },
         { "target": "portable", "arch": ["x64"] }
       ]
+    },
+    "linux": {
+      "category": "Development",
+      "target": ["AppImage", "deb"]
+    },
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": ["dmg"]
     },
     "nsis": {
       "oneClick": true,
