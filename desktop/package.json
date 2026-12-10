@@ -1,7 +1,7 @@
 {
   "name": "devops-cheatsheet-desktop",
   "productName": "DevOps Cheatsheet",
-  "version": "1.0.1",
+  "version": "1.2.0",
   "description": "Tra cứu nhanh lệnh DevOps — bản desktop offline",
   "main": "main.js",
   "private": true,
